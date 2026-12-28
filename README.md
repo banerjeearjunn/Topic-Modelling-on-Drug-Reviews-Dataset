@@ -1,5 +1,15 @@
 # Topic Modelling on Drug Reviews Dataset
 
+### Description: 
+
+Clinical Adverse-Event Topic Modeling & Semantic Retrieval (Python)
+An end-to-end unsupervised NLP and statistical text-mining project analyzing patient-reported side effects from the UCI Drug Reviews (Druglib.com) dataset. The pipeline benchmarks sparse frequency representations (CountVectorizer, TF-IDF) against matrix-factorization topic models (LSI, NMF, LDA) and dense neural embeddings (Word2Vec with Smooth Inverse Frequency weighting and SVD principal-component denoising). Includes quantitative topic coherence evaluation (c_v) to extract interpretable clinical symptom clusters and cosine-similarity retrieval for semantic symptom matching.
+
+### Citation: 
+
+Kallumadi, S. & Grer, F. (2018). Drug Reviews (Druglib.com) [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C55G6J.
+
+
 ### Data Source: UCIMLREPO ID=461
 ```
 !pip install -q ucimlrepo
@@ -23,10 +33,14 @@ df[["condition", "benefitsReview", "sideEffectsReview", "commentsReview"]] = df[
 ```
 print(f"Unique values of sideEffects:\n{df["sideEffects"].unique()}")
 ```
+Output:
 
 Unique values of sideEffects:
+
 ['Mild Side Effects' 'Severe Side Effects' 'No Side Effects'
  'Extremely Severe Side Effects' 'Moderate Side Effects']
+
+---
 
 We shall analyze the Side Effects Reviews. We consider the sideEffectsReview column as the corpus (list of "documents").
 
@@ -86,6 +100,9 @@ If we want to see the sparse matrix X_count, we need to convert it into an array
 ```
 print(X_count.toarray())
 ```
+
+Output:
+
 [[0 0 0 ... 0 0 0]
  [0 0 0 ... 0 0 0]
  [0 0 0 ... 0 0 0]
@@ -94,6 +111,7 @@ print(X_count.toarray())
  [0 0 0 ... 0 0 0]
  [0 0 0 ... 0 0 0]]
 
+---
 
 The X_count matrix is just a matrix of numbers; we can put this matrix into a readable document-term matrix as a pandas DataFrame as follows:
 
@@ -106,13 +124,59 @@ document_term_matrix_count_vec = pd.DataFrame(X_count.toarray(), columns = count
 ```
 print(f"Shape of the document-term matrix using CountVectorizer: {document_term_matrix_count_vec.shape}")
 ```
-Shape of the document-term matrix using CountVectorizer: (4143, 2000)
+Output: Shape of the document-term matrix using CountVectorizer: (4143, 2000)
 
-Total documents in the corpus: 4143
+---
 
-Total words in the corpus (vocabulary size): 2000
+ - Total documents in the corpus: 4143
+
+ - Total words in the corpus (vocabulary size): 2000
+
+
+Let us see the most and least occurring words in the corpus.
+
+Count the words
+
+```
+word_counts = X_count.sum(axis = 0) 
+```
+```
+word_counts = word_counts.A1
+```
+A1 flattens the resulting 1D sparse matrix sum into a regular NumPy array
+
+Create a pandas DataFrame with two columns: terms & their counts, and sort it by the counts.
+
+```
+term_frequency_df = pd.DataFrame({
+    "Term": count_vec.get_feature_names_out(),
+    "Total Count": word_counts
+}).sort_values(by = "Total Count", ascending=False).reset_index(drop=True)
+```
+<img width="158" height="316" alt="image" src="https://github.com/user-attachments/assets/12227743-179a-48f9-a1ca-579748739b8b" />
+
+
+View top 5 most frequent and bottom 5 least frequent terms
+
+```
+print(f"Top 5 Most Appeared Terms\n{term_frequency_df.head(5)}")
+```
+Output:
+
+<img width="146" height="101" alt="image" src="https://github.com/user-attachments/assets/27e9a578-3136-4aa5-b435-eca615c8f92a" />
+
+
+```
+print(f"Top 5 Least Appeared Terms\n{term_frequency_df.tail(5)}")
+```
+Output: 
+
+<img width="149" height="104" alt="image" src="https://github.com/user-attachments/assets/fd78219e-2b78-496c-9f31-d1ff0e29f14a" />
+
 
 ## Term Frequency- Inverse Document Frequency
+
+Similar hyperparameters as CountVectorizer.
 
 ```
 tfidf_vec = TfidfVectorizer(
@@ -122,7 +186,7 @@ tfidf_vec = TfidfVectorizer(
     max_df = 0.9
 )
 ```
-Fit & Transform
+Fit & Transform df["sideEffectsReview"]
 ```
 X_tfidf = tfidf_vec.fit_transform(df["sideEffectsReview"])
 ```
@@ -134,7 +198,9 @@ document_term_matrix_tfidf_vec = pd.DataFrame(X_tfidf.toarray(), columns = tfidf
 ```
 print(f"Shape of the document-term matrix using Count Vectorizer: {document_term_matrix_tfidf_vec.shape}")
 ```
-Shape of the document-term matrix using CountVectorizer: (4143, 2000)
+Output: Shape of the document-term matrix using CountVectorizer: (4143, 2000)
+
+---
 
 Just checking:
 
@@ -143,9 +209,16 @@ print(f"{count_vec.get_feature_names_out().sort() == tfidf_vec.get_feature_names
 ```
 Output: True
 
+---
+
+
 So far, we have two frequency matrices: X_count & X_tfidf.
 
 ## Latent Semantic Indexing (Truncated SVD on TF-IDF)
+
+In LSI, we use the TF-IDF matrix X_tfidf in order to get rid of the huge variance caused by very common words like "the", "an", "a", "of", "one", etc., which appear in every document in the corpus. Inverse document frequency (IDF) rewards words that appear in fewer documents, giving a sharper signal to domain vocabulary.
+
+Although TF-IDF is not mandatory: if the corpus is tiny, or already heavily filtered, or we specifically want SVD to reflect literal occurrence volume, in such cases, we should use the raw count matrix X_count.
 
 Initialization: set the number of topics (n_components) = 20
 
@@ -162,12 +235,20 @@ X_lsi has shape (4143, 20)
 
 ## NMF (Non-negative Matrix Factorization on TF-IDF)
 
+In NMF, we use the TF-IDF matrix. We have a few reasons for it:
+
+- In X_count, generic words like "effects" (1,294 times), "taking" (705), and "drug" (529) appear so often that getting them slightly wrong creates huge reconstruction errors. NMF would waste its topic slots just modeling those filler words. TF-IDF shrinks their scores so NMF focuses on meaningful, rarer terms like "aggravated" (6 times) or condition-specific symptoms.
+
+ - A detailed, 300-word patient story has much larger raw counts in X_count than a 15-word review, giving long reviews unfair control over the topics. X_tfidf scales every review to the same overall length so all patient experiences contribute equally.
+
+ - Because TF-IDF pushes generic/ common words toward zero, NMF can combine crisp, non-overlapping "building blocks" of keywords—keeping skin-related reviews separate from dosage or side-effect themes.
+
 Initialization: number of topics (n_components) = 20
 ```
 nmf = NMF(n_components = 20, random_state = 0, max_iter = 300)
 ```
 
-Fit & Transform
+Fit & Transform X_tfidf
 
 ```
 X_nmf = nmf.fit_transform(X_tfidf)
@@ -183,6 +264,8 @@ print(f"Shape of X_nmf (W); {X_nmf.shape}")
 ```
 Output: Shape of X_nmf (W); (4143, 20)
 
+---
+
 In X_tfidf ~ WH, we can get the matrix H using nmf.components_
 ```
 nmf.components_
@@ -192,6 +275,7 @@ print(f"Shape of nmf.components_ (H); {nmf.components_.shape} = (nmf.n_component
 ```
 Output: Shape of nmf.components_ (H); (20, 2000) = (nmf.n_components,count_vec.max_features)
 
+---
 
 Let us compute the reconstruction error by looking at the Frobenius norm (essentially the square root of the sum of all squared differences between X and W ⋅ H).
 ```
@@ -242,8 +326,13 @@ Topic 5: ['noticed', 'haven', 'effect', 've', 'real', 'time', 'really', 'increas
 
 Topic 6: ['dry', 'mouth', 'constipation', 'lips', 'eyes', 'taste', 'thirst', 'decreased']
 
+---
 
 ## LDA (Latent Dirichlet Allocation on Raw Counts)
+
+Because LDA is a probabilistic model, it assumes the documents are generated by sampling discrete word counts from multinomial distributions; we do not need TF-IDF to suppress filler words in LDA. If a word like "the" appears everywhere, LDA naturally assigns it a roughly equal probability across all topics, meaning it does not help distinguish one topic from another (and stopwords are usually removed beforehand anyway).
+
+(LatentDirichletAllocation will technically accept a TF-IDF matrix without throwing an error because it treats fractional TF-IDF values as pseudo-counts/ mean word counts; however, TF-IDF normalizes document vectors to unit length, meaning a 10-word tweet gets the exact same likelihood over global topics as a 5000-word research paper.)
 
 Initialize with the number of topics (n_components) = 20.
 ```
@@ -262,6 +351,7 @@ print(f"Shape of the document-topic matrix X_lda: {X_lda.shape}")
 ```
 Output: Shape of the document-topic matrix X_lda: (4143, 20)
 
+---
 
 We can get the topic-term matrix H using lda.components_
 ```
@@ -278,6 +368,7 @@ print(f"Sum of the entries of the first row: {X_lda[0].sum()}")
 ```
 Output: Sum of the entries of the first row: 1.0
 
+---
 
 But the lda.components_ (topic-term) matrix is not a probability matrix until we normalize it. Dividing each row by its row sum turns it into a true probability distribution over words:
 
@@ -322,6 +413,7 @@ Topic 5: ['drowsiness', 'day', 'night', 'morning', 'sleep', 'feeling', 'hours', 
 
 Topic 6: ['feel', 'used', 'got', 'couple', 'worse', 'time', 'weeks', 'months']
 
+---
 
 Next, we shall extract topics using Smoothed Inverse Frequency, and for that we need to embed the words based on their generic meanings and similarities.
 
@@ -367,6 +459,8 @@ The first tokenized document is:
 
 ['cough', 'hypotension', 'proteinuria', 'impotence', 'renal', 'failure', 'angina', 'pectoris', 'tachycardia', 'eosinophilic', 'pneumonitis', 'tastes', 'disturbances', 'anusease', 'anorecia', 'weakness', 'fatigue', 'insominca', 'weakness']
 
+---
+
 Initialize the Word2Vec.
 
 ```
@@ -390,6 +484,8 @@ Output:
 
 <img width="444" height="227" alt="image" src="https://github.com/user-attachments/assets/f9068427-e01f-4a25-87c5-5bba9e6b8eb5" />
 
+---
+
 Note that the vector is 100-dimensional.
 
 Check the 2 most similar words to cough:
@@ -401,6 +497,8 @@ print(f"Top 2 similar words of cough: {similar}")
 
 Output: Top 2 similar words of cough: [('cracked', 0.9852049350738525), ('heaving', 0.9844741821289062)]
 
+---
+
 Check the similarity score of two terms, say "headache" and "fatigue":
 
 ```
@@ -410,6 +508,8 @@ print(f"Similarity score of headache and fatigue is: {similarity_score}")
 Output: Similarity score of headache and fatigue is: 0.8152562379837036
 
 Pretty similar!
+
+---
 
 Okay, now let us tokenize the documents in the corpus.
 
@@ -422,6 +522,8 @@ total_tokens = len(all_tokens)
 print(f"Total tokens in the corpus: {total_tokens}")
 ```
 Output: Total tokens in the corpus: 123079
+
+---
 
 Count the tokens: how many times each token appears in the corpus (using the Counter function from the collections library).
 
@@ -445,6 +547,8 @@ print(f"Probability of the term cough in the unigram model: {token_probs["cough"
 ```
 Output: Probability of the term cough in the unigram model: 0.0003249945157175473
 
+---
+
 In comparison, the term "hypotension" appears only 3 times in the corpus, so its probability will be very low:
 
 ```
@@ -452,6 +556,8 @@ print(f"Probability of the term hypotension in the unigram model: {token_probs["
 ```
 
 Output: Probability of the term hypotension in the unigram model: 2.4374588678816045e-05
+
+---
 
 Now, having the words embedded based on their similarities, we proceed to Smoothed Inverse Frequency.
 
@@ -517,7 +623,7 @@ print(f"Shape of u1: {u1.shape}")
 ```
 Output: Shape of u1: (100, 1)
 
-Project the doc_vectors onto u1:
+Project the doc_vectors onto u1 and subtract the projection from doc_vectors:
 
 ```
 projections = doc_vectors @ u1 @ u1.T
@@ -542,6 +648,8 @@ Output:
 
 50 LSI components explain 25.61% of the total TF-IDF variance.
 
+---
+
 Semantic Retrieval: TF-IDF vs. Word2Vec + SIF
 
 Pick a patient review with a clear symptom description (e.g., index 10)
@@ -561,6 +669,8 @@ Output:
 Query Patient (Index 10 | Drug: flagyl):
 
 I did get a mild yeast infection during treatment.
+
+---
 
 Analyze top 3 topics.
 
@@ -596,6 +706,7 @@ Top Matches using TF-IDF
 
 3. [Similarity: 0.605 | fortaz] vaginal yeast infection which required treatment
 
+---
 
 We do the same to evaluate SIF for the same query.
 
@@ -624,6 +735,7 @@ Top Matches using Word2Vec + SIF (Semantic Meaning)
 
 3. [Similarity: 0.605 | fortaz] vaginal yeast infection which required treatment
 
+---
 
 ### Checking performance of SIF with an unseen query "document".
 
@@ -674,7 +786,7 @@ Output:
 
 [flagyl] irritated heartbeat, palpatations, breathlessness, dizziness, anxiety, flue like symptoms, extreme fatigue, tingling, pa...
 
-
+---
 
 ### Topic Coherence Check for NMF & LDA
 
@@ -700,6 +812,8 @@ Length of id2word: 7743
 
 Length of tokenized_docs: 4143
 
+---
+
 We can access the words using their indices:
 
 ```
@@ -708,6 +822,7 @@ print({i: id2word[i] for i in range(50, 55)})
 
 Output: {50: 'to', 51: 'unfortunately', 52: 'using', 53: 'with', 54: 'and'}
 
+---
 
 For each topic, grab only the last 10 indices (the 10 highest-weighted words).
 
@@ -736,11 +851,6 @@ Output:
 NMF c_v: 0.4217202935554509
 LDA c_v: 0.46312050948908545
 
+---
+
 LDA model achieved a higher coherence score (0.4631) than NMF (0.4217), meaning the top 10 words grouped into each LDA topic co-occur more tightly and consistently in real patient reviews.
-
-
-
-
-
-
-
