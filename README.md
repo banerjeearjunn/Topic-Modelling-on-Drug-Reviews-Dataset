@@ -157,7 +157,7 @@ term_frequency_df = pd.DataFrame({
 <img width="158" height="316" alt="image" src="https://github.com/user-attachments/assets/12227743-179a-48f9-a1ca-579748739b8b" />
 
 
-View top 5 most frequent and bottom 5 least frequent terms
+View the top 5 most frequent and bottom 5 least frequent terms
 
 ```
 print(f"Top 5 Most Appeared Terms\n{term_frequency_df.head(5)}")
@@ -215,24 +215,13 @@ Output: True
 
 So far, we have two frequency matrices: X_count & X_tfidf.
 
-## Latent Semantic Indexing (Truncated SVD on TF-IDF)
 
-In LSI, we use the TF-IDF matrix X_tfidf in order to get rid of the huge variance caused by very common words like "the", "an", "a", "of", "one", etc., which appear in every document in the corpus. Inverse document frequency (IDF) rewards words that appear in fewer documents, giving a sharper signal to domain vocabulary.
 
-Although TF-IDF is not mandatory: if the corpus is tiny, or already heavily filtered, or we specifically want SVD to reflect literal occurrence volume, in such cases, we should use the raw count matrix X_count.
 
-Initialization: set the number of topics (n_components) = 20
 
-```
-lsi = TruncatedSVD(n_components = 20, random_state = 0)
-```
-Fit & Transform
 
-```
-X_lsi = lsi.fit_transform(X_tfidf)
-```
 
-X_lsi has shape (4143, 20)
+
 
 ## NMF (Non-negative Matrix Factorization on TF-IDF)
 
@@ -415,6 +404,121 @@ Topic 5: ['drowsiness', 'day', 'night', 'morning', 'sleep', 'feeling', 'hours', 
 Topic 6: ['feel', 'used', 'got', 'couple', 'worse', 'time', 'weeks', 'months']
 
 ---
+
+## Evaluation of Performances of LDA & NMF
+
+### Topic Coherence Check for NMF & LDA
+
+
+```
+from gensim.corpora.dictionary import Dictionary
+from gensim.models.coherencemodel import CoherenceModel
+```
+
+Create a vocabulary lookup table from the tokenized reviews. The Dictionary function takes all the list of tokenized documents and creates a look-up dictionary, that can be accessed using the corresponding keys.
+
+```
+id2word = Dictionary(tokenized_docs)
+```
+
+```
+print(f"Length of id2word: {len(id2word)}")
+print(f"Length of tokenized_docs: {len(tokenized_docs)}")
+```
+Output:
+
+Length of id2word: 7743
+
+Length of tokenized_docs: 4143
+
+---
+
+We can access the words using their indices:
+
+```
+print({i: id2word[i] for i in range(50, 55)})
+```
+
+Output: {50: 'to', 51: 'unfortunately', 52: 'using', 53: 'with', 54: 'and'}
+
+---
+
+For each topic, grab only the last 10 indices (the 10 highest-weighted words).
+
+```
+nmf_words = [[tfidf_vec.get_feature_names_out()[term] for term in topic.argsort()[:-11:-1]] for topic in nmf.components_]
+```
+nmf_words becomes a list of lists, like [['nausea', 'stomach', 'vomiting', ...], ['rash', 'skin', 'itching', ...]].
+
+Same operation as before, except it pulls the top 10 words per topic from the LDA model using count_vec's vocabulary (since LDA was trained on raw word counts rather than TF-IDF).
+
+```
+lda_words = [[count_vec.get_feature_names_out()[term] for term in topic.argsort()[:-11:-1]] for topic in lda.components_]
+```
+
+In NMF and LDA, every single topic technically assigns a non-zero weight or probability to all 2000 words in the vocabulary.
+
+CoherenceModel is a tool that checks whether the top words grouped into a topic actually appear together in the real documents.
+
+```
+print("NMF c_v:", CoherenceModel(topics=nmf_words, texts=tokenized_docs, dictionary=id2word, coherence='c_v').get_coherence())
+print("LDA c_v:", CoherenceModel(topics=lda_words, texts=tokenized_docs, dictionary=id2word, coherence='c_v').get_coherence())
+```
+
+Output:
+
+NMF c_v: 0.4217202935554509
+LDA c_v: 0.46312050948908545
+
+---
+
+LDA model achieved a higher coherence score (0.4631) than NMF (0.4217), meaning the top 10 words grouped into each LDA topic co-occur more tightly and consistently in real patient reviews.
+
+---
+
+
+
+
+
+# Latent Semantic Indexing (Truncated SVD on TF-IDF)
+
+LSI takes a weighted document-term matrix (typically TF-IDF, which we use in our study) and applies Truncated Singular Value Decomposition (SVD) to factorize it. Keeping only the top k singular values filters out noise and maps synonyms onto shared latent dimensions.
+
+It has many applications, among which we list a few in the following:
+
+ - Retrieves conceptually relevant documents even when query terms do not match exact keywords.
+ - Compresses sparse TF-IDF matrices into dense, uncorrelated features for downstream classifiers (e.g., SVM, Logistic Regression, XGBoost).
+ - Groups topically similar texts (like we do using K-Means).
+ - Measures conceptual overlap between documents, reviews, or items.
+
+Unlike NMF (strictly non-negative additive parts) and LDA (probabilistic topic mixtures), LSI produces orthogonal projections with both positive and negative weights. Consequently, while NMF and LDA yield more human-readable topics, LSI comes to the rescue where they struggle. For instance, because LSI allows negative values, each semantic dimension can capture opposing concepts along a single axis (e.g., positive vs. negative patient sentiment or opposing drug reactions), whereas NMF and LDA can only represent presence, not contrast.
+
+Here, we use the TF-IDF matrix X_tfidf to get rid of the huge variance caused by very common words like "the", "an", "a", "of", "one", etc., which appear in every document in the corpus. Inverse document frequency (IDF) rewards words that appear in fewer documents, giving a sharper signal to domain vocabulary.
+
+Although TF-IDF is not mandatory: if the corpus is tiny, or already heavily filtered, or we specifically want SVD to reflect literal occurrence volume, in such cases, we should use the raw count matrix X_count.
+
+Initialization: set the number of topics (n_components) = 20
+
+```
+lsi = TruncatedSVD(n_components = 20, random_state = 0)
+```
+Fit & Transform
+
+```
+X_lsi = lsi.fit_transform(X_tfidf)
+```
+
+X_lsi has shape (4143, 20)
+
+
+
+
+
+
+
+
+
+
 
 Next, we shall extract topics using Smoothed Inverse Frequency, and for that we need to embed the words based on their generic meanings and similarities.
 
@@ -630,15 +734,11 @@ Project the doc_vectors onto u1 and subtract the projection from doc_vectors:
 projections = doc_vectors @ u1 @ u1.T
 X_sif = doc_vectors - projections
 ```
+---
 
-## Evaluations
+## Evaluations of Performances of LSI & SIF
 
-Import cosine_similarity metric
-
-```
-from sklearn.metrics.pairwise import cosine_similarity
-```
-Results of Latent Semantic Indexing: Cumulative Explained Variance
+Let us see the cumulative explained variance by LSI
 
 ```
 total_var = lsi.explained_variance_ratio_.sum()
@@ -651,7 +751,13 @@ Output:
 
 ---
 
-Semantic Retrieval: TF-IDF vs. Word2Vec + SIF
+Import cosine_similarity metric in order to measure similarities between vectorized documents.
+
+```
+from sklearn.metrics.pairwise import cosine_similarity
+```
+
+Semantic Retrieval on a Seen Data: TF-IDF vs. Word2Vec + SIF
 
 Pick a patient review with a clear symptom description (e.g., index 10)
 
@@ -678,7 +784,8 @@ Analyze top 3 topics.
 ```
 top_k = 3
 ```
-Similarity scores of the query index with all other documents; Exclude the query itself (index 0 after sorting descending)
+
+Similarity scores of the query index (X_tfidf[query_idx:query_idx+1]) with all other documents (X_tfidf) in the corpus; exclude the query itself (index 0 after sorting descending)
 
 ```
 similarity_tfidf = cosine_similarity(X_tfidf[query_idx:query_idx+1], X_tfidf)[0]
@@ -712,7 +819,7 @@ Top Matches using TF-IDF
 We do the same to evaluate SIF for the same query.
 
 ```
-similarity_sif = cosine_similarity(X_tfidf[query_idx:query_idx+1], X_tfidf)[0]
+similarity_sif = cosine_similarity(X_sif[query_idx:query_idx+1], X_sif)[0]
 ```
 
 Exclude the query itself (index 0 after sorting descending)
@@ -730,22 +837,102 @@ Output:
 
 Top Matches using Word2Vec + SIF (Semantic Meaning)
 
-1. [Similarity: 0.634 | biaxin] Dry mouth, yeast infection
+1. [Similarity: 0.903 | percocet] Severe Itching, Insomnia, Nausea, Vomiting. The Nausea and Vomiting would often last through the next day.
 
-2. [Similarity: 0.607 | panixine-disperdose] Vaginal yeast infection.
+2. [Similarity: 0.864 | actonel] leg cramps during the night.
 
-3. [Similarity: 0.605 | fortaz] vaginal yeast infection which required treatment
+3. [Similarity: 0.849 | zmax] Severe diarrhea the first day and moderate the second. Felt nausea and had a hard time keeping food down. Stomach pains and a headache.
+
+---
+Let us compare these two results in a table.
+
+```
+comparison_idx10 = pdDataFrame({
+    "What We Are Comparing": [
+        "Query Patient Symptom",
+        "Top 3 Matching Drugs Found",
+        "How Accurate Were the Matches?",
+        "Why It Behaved This Way",
+        "Role of LSI (25.61% Variance)",
+        "Overall Lesson From This Test"
+    ],
+    "TF-IDF (Exact Word Matching)": [
+        "Flagyl: 'I did get a mild yeast infection during treatment.'",
+        "Biaxin (0.634), Panixine-Disperdose (0.607), Fortaz (0.605)",
+        "100% accurate — all 3 top matches are other antibiotics where patients also got a yeast infection.",
+        "Treated the rare words 'yeast' and 'infection' as very important, ignoring common filler words like 'during'.",
+        "Compressing TF-IDF into 50 LSI steps keeps 25.61% of the overall word-pattern information while dropping rare noise.",
+        "Works best when the patient uses specific, exact medical terms (like 'yeast infection')."
+    ],
+    "Word2Vec + SIF (Meaning-Based)": [
+        "Flagyl: 'I did get a mild yeast infection during treatment.'",
+        "Percocet (0.903), Actonel (0.864), Zmax (0.849)",
+        "Missed the main symptom — pulled in general side effects like nausea, vomiting, and leg cramps instead.",
+        "Because 'yeast' appears only a few times in this small dataset, Word2Vec had too few examples to learn its meaning well.",
+        "Unlike LSI (which keeps top patterns), SIF removes the #1 shared pattern—which works great for common symptoms, but struggles on rare terms.",
+        "Needs a large amount of training examples for rare medical words; otherwise general context words take over."
+    ]
+})
+
+```
+
+Display the table
+
+<img width="758" height="266" alt="image" src="https://github.com/user-attachments/assets/3eb818cc-8e4b-4707-bc76-67b0597e0852" />
 
 ---
 
-### Checking performance of SIF with an unseen query "document".
+### Checking performances of LSI & SIF with an unseen query "document".
 
-Let us examine the performance of the SIF model for an unseen query document:
+Query document:
 
 ```
 query_doc = "severe insomnia and racing heart"
 ```
-Embed the new query using your existing w2v, token_probs, and u1
+
+First we shall evaluate this query document for LSI, then for SIF.
+
+Evaluation for LSI:
+
+Convert the unseen query into TF-IDF space using the fitted TF-IDF vectorizer
+```
+q_tfidf = tfidf_vec.transform([query_doc])
+```
+
+Project the TF-IDF vector into our 50-dimensional LSI space
+```
+q_lsi = lsi.transform(q_tfidf)
+```
+
+Compare against our existing X_lsi matrix
+```
+top_3_lsi = cosine_similarity(q_lsi, X_lsi)[0].argsort()[::-1][:3]
+```
+Print the results
+
+```
+print("Top 3 Matches using LSI")
+for idx in top_3_lsi:
+    print(f"[{df.loc[idx, 'urlDrugName']}] {df.loc[idx, 'sideEffectsReview'][:120]}...")
+
+```
+
+Output:
+
+Top 3 Matches using LSI
+
+[actonel] severe indigestion/heart burn & increasing hoarseness...
+
+[cipro] severe heart palpitations severe panic attack involving racing morbid thoughts with fear of dying that stuff is po...
+
+[levaquin] SEVERE shooting, burning pains in all four extremities.  Prolonged heart rhythms, hallucinations, nightmares, insomnia. ...
+
+---
+
+Evaluation for SIF:
+
+
+Embed the new query using our existing w2v, token_probs, and u1
 
 ```
 query_words = [w for w in tokenize(query_doc) if w in w2v.wv]
@@ -769,17 +956,20 @@ q_vec = q_vec - (q_vec @ u1 @ u1.T)
 Compare against the existing X_sif
 
 ```
-top_3 = cosine_similarity(q_vec, X_sif)[0].argsort()[::-1][:3]
+top_3_sif = cosine_similarity(q_vec, X_sif)[0].argsort()[::-1][:3]
 ```
 
-Print the result.
+Print the results.
 
 ```
-for idx in top_3:
+print("Top 3 Matches using SIF")
+for idx in top_3_sif:
     print(f"[{df.loc[idx, 'urlDrugName']}] {df.loc[idx, 'sideEffectsReview'][:120]}...")
 ```
 
-Output: 
+Output:
+
+Top 3 Matches using SIF
 
 [percocet] Constipation, sweating and rapid heart rate....
 
@@ -789,69 +979,40 @@ Output:
 
 ---
 
-### Topic Coherence Check for NMF & LDA
-
-
-```
-from gensim.corpora.dictionary import Dictionary
-from gensim.models.coherencemodel import CoherenceModel
-```
-
-Create a vocabulary lookup table from the tokenized reviews. The Dictionary function takes all the list of tokenized documents and creates a look-up dictionary, that can be accessed using the corresponding keys.
+Now let us compare these two results using a pandas dataframe:
 
 ```
-id2word = Dictionary(tokenized_docs)
+comparison = pd.DataFrame({
+    "What We Are Comparing": [
+        "Main Idea Behind the Method",
+        "Top 3 Drugs Found for 'severe insomnia and racing heart'",
+        "How It Handled 'racing heart'",
+        "How It Handled 'severe'",
+        "Where It Got Tricked",
+        "Overall Takeaway"
+    ],
+    "Word2Vec + SIF (word-meaning is prioratized)": [
+        "Looks at words used in similar contexts, while ignoring common filler words.",
+        "Percocet, Meridia, Yasmin",
+        "Found true medical matches ('rapid heart rate' and 'increased heart rate') even without the exact word 'racing'.",
+        "Did not let the generic word 'severe' distract from the actual health symptoms.",
+        "Yasmin matched mostly on anxiety and sleep trouble rather than heart rate.",
+        "Better at understanding what the patient actually meant, even when they used different words."
+    ],
+    "LSI (word-pattern is prioratized)": [
+        "Looks for exact matching words and words that commonly appear in the same reviews.",
+        "Actonel, Cipro, Levaquin",
+        "Relied on exact word matches—it matched 'heart' inside 'heart burn' and 'racing' inside 'racing thoughts'.",
+        "Let the word 'severe' pull in unrelated extreme pain reviews (like Levaquin).",
+        "Mistakenly matched 'heart burn' (stomach acid) with 'racing heart' because both share the word 'heart'.",
+        "Good at finding exact word repeats, but easily fooled when the same word has a different meaning."
+    ]
+})
 ```
-
-```
-print(f"Length of id2word: {len(id2word)}")
-print(f"Length of tokenized_docs: {len(tokenized_docs)}")
-```
-Output:
-
-Length of id2word: 7743
-
-Length of tokenized_docs: 4143
-
----
-
-We can access the words using their indices:
-
-```
-print({i: id2word[i] for i in range(50, 55)})
-```
-
-Output: {50: 'to', 51: 'unfortunately', 52: 'using', 53: 'with', 54: 'and'}
-
----
-
-For each topic, grab only the last 10 indices (the 10 highest-weighted words).
-
-```
-nmf_words = [[tfidf_vec.get_feature_names_out()[term] for term in topic.argsort()[:-11:-1]] for topic in nmf.components_]
-```
-nmf_words becomes a list of lists, like [['nausea', 'stomach', 'vomiting', ...], ['rash', 'skin', 'itching', ...]].
-
-Same operation as before, except it pulls the top 10 words per topic from the LDA model using count_vec's vocabulary (since LDA was trained on raw word counts rather than TF-IDF).
+Show the comparison table
 
 ```
-lda_words = [[count_vec.get_feature_names_out()[term] for term in topic.argsort()[:-11:-1]] for topic in lda.components_]
+display(comparison)
 ```
+<img width="756" height="254" alt="image" src="https://github.com/user-attachments/assets/c9a7d923-d03d-48fb-83c2-3eb60b528e62" />
 
-In NMF and LDA, every single topic technically assigns a non-zero weight or probability to all 2000 words in the vocabulary.
-
-CoherenceModel is a tool that checks whether the top words grouped into a topic actually appear together in the real documents.
-
-```
-print("NMF c_v:", CoherenceModel(topics=nmf_words, texts=tokenized_docs, dictionary=id2word, coherence='c_v').get_coherence())
-print("LDA c_v:", CoherenceModel(topics=lda_words, texts=tokenized_docs, dictionary=id2word, coherence='c_v').get_coherence())
-```
-
-Output:
-
-NMF c_v: 0.4217202935554509
-LDA c_v: 0.46312050948908545
-
----
-
-LDA model achieved a higher coherence score (0.4631) than NMF (0.4217), meaning the top 10 words grouped into each LDA topic co-occur more tightly and consistently in real patient reviews.
